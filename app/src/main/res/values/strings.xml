@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PerfMon Probe</string>
+    <string name="app_name_short">PerfMon</string>
+    <string name="start">启动探针</string>
+    <string name="stop">停止</string>
+    <string name="channel_name">Probe service</string>
+    <string name="notification_title">PerfMon probe running</string>
+    <string name="url_caption">看板地址 · 局域网设备浏览器打开</string>
+    <string name="copy">复制</string>
+    <string name="pill_shizuku">Shizuku</string>
+    <string name="pill_battery">电池白名单</string>
+    <string name="pill_gpu">GPU</string>
+    <string name="metric_cpu">CPU</string>
+    <string name="metric_gpu">GPU</string>
+    <string name="metric_ram">内存</string>
+    <string name="metric_net">网络</string>
+    <string name="metric_storage">存储</string>
+    <string name="grant_shell">Shizuku 授权</string>
+    <string name="open_shizuku">打开 Shizuku</string>
+    <string name="whitelist_battery">电池白名单</string>
+</resources>

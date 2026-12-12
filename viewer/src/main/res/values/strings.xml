@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PerfMon 看板</string>
+    <string name="probe_hint">探针 IP</string>
+    <string name="connect">连接</string>
+    <string name="switch_device">切换设备</string>
+    <string name="searching">正在搜索局域网内的探针…</string>
+</resources>

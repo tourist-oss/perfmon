@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PerfMon 实时监测</title>
+<style>
+  :root{
+    --bg:#07080c;
+    --panel:rgba(255,255,255,.045);
+    --line:rgba(255,255,255,.09);
+    --text:#eef1f7;
+    --muted:#8b93a7;
+    --cpu:#7c8cff;
+    --gpu:#ffb347;
+    --ram:#39d0d8;
+    --net:#6ee7a8;
+    --radius:18px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    height:100vh;
+    overflow:hidden;
+    padding:clamp(8px,1.4vh,16px) clamp(10px,1.6vw,20px);
+  }
+  /* A landscape phone is short and wide: everything must fit without scrolling. */
+  body::before,body::after{
+    content:"";position:fixed;border-radius:50%;filter:blur(90px);pointer-events:none;z-index:0;
+  }
+  body::before{width:46vw;height:46vw;left:-12vw;top:-16vw;background:rgba(124,140,255,.18)}
+  body::after{width:40vw;height:40vw;right:-10vw;bottom:-14vw;background:rgba(57,208,216,.12)}
+  .wrap{
+    position:relative;z-index:1;height:100%;max-width:1400px;margin:0 auto;
+    display:flex;flex-direction:column;gap:clamp(6px,1.1vh,12px);min-height:0;
+  }
+
+  header{display:flex;align-items:center;gap:10px;flex:none}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:650;font-size:14px}
+  .brand .dot{width:7px;height:7px;border-radius:50%;background:var(--net);box-shadow:0 0 10px var(--net)}
+  .dev{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .status{
+    margin-left:auto;flex:none;display:flex;align-items:center;gap:7px;
+    font-size:11.5px;padding:4px 11px;border-radius:999px;
+    border:1px solid var(--line);background:var(--panel);color:var(--muted);
+  }
+  .status i{width:6px;height:6px;border-radius:50%;background:var(--muted);display:block}
+  .status.ok{color:var(--net);border-color:rgba(110,231,168,.3)}
+  .status.ok i{background:var(--net);box-shadow:0 0 9px var(--net)}
+  .status.bad{color:#ff8080;border-color:rgba(255,120,120,.28)}
+  .status.bad i{background:#ff8080}
+
+  .card{
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    position:relative;overflow:hidden;min-height:0;
+  }
+  .card::after{
+    content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+    background:linear-gradient(160deg,rgba(255,255,255,.05),transparent 42%);
+  }
+
+  main{
+    flex:1;min-height:0;display:grid;gap:clamp(6px,1.1vh,12px);
+    grid-template-columns:1fr 1fr 1fr 1fr;
+  }
+
+  .gauge{display:flex;flex-direction:column;align-items:center;justify-content:center;
+         padding:clamp(6px,1.2vh,14px);gap:clamp(2px,.6vh,8px)}
+  .ring{position:relative;width:var(--ring);height:var(--ring);flex:none}
+  .ring svg{transform:rotate(-90deg);display:block;width:100%;height:100%}
+  .ring .track{stroke:rgba(255,255,255,.07)}
+  .ring .bar{stroke-linecap:round;transition:stroke-dashoffset .16s linear;filter:drop-shadow(0 0 7px currentColor)}
+  .ring .center{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+  .ring .val{font-size:clamp(19px,4.4vh,32px);font-weight:600;letter-spacing:-1px;font-variant-numeric:tabular-nums;line-height:1}
+  .ring .unit{font-size:10px;color:var(--muted);margin-top:3px}
+  .gauge .label{position:absolute;top:clamp(6px,1.2vh,12px);left:clamp(8px,1vw,14px);
+                font-size:11px;color:var(--muted);letter-spacing:.5px;font-weight:600;text-transform:uppercase}
+  .gauge .sub{font-size:11.5px;color:var(--muted);text-align:center;max-width:100%;
+              overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+
+  .metric{display:flex;flex-direction:column;padding:clamp(8px,1.4vh,16px) clamp(10px,1.2vw,16px);gap:6px}
+  .metric .head{display:flex;align-items:baseline;gap:8px;flex:none}
+  .metric .title{font-size:11px;color:var(--muted);letter-spacing:.5px;font-weight:600;text-transform:uppercase}
+  .metric .num{margin-left:auto;font-size:clamp(15px,2.9vh,21px);font-weight:600;
+               letter-spacing:-.4px;font-variant-numeric:tabular-nums}
+  .chartbox{flex:1;min-height:0;position:relative}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .foot{display:flex;gap:12px;flex:none;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;
+        overflow:hidden;white-space:nowrap}
+  .foot b{color:var(--text);font-weight:600}
+  .swatch{display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:5px;vertical-align:1px}
+
+  .storage{
+    flex:none;display:flex;align-items:center;gap:clamp(10px,1.4vw,18px);
+    padding:clamp(6px,1.1vh,12px) clamp(10px,1.2vw,16px);
+  }
+  .storage .title{font-size:11px;color:var(--muted);letter-spacing:.5px;font-weight:600;
+                  text-transform:uppercase;flex:none}
+  .storage .bar{flex:1;height:7px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;min-width:40px}
+  .storage .fill{height:100%;border-radius:99px;
+                 background:linear-gradient(90deg,var(--ram),var(--cpu));
+                 box-shadow:0 0 12px rgba(124,140,255,.45);transition:width .3s ease;width:0}
+  .storage .val{flex:none;font-size:12.5px;font-variant-numeric:tabular-nums}
+  .storage .val span{color:var(--muted);font-size:11.5px;margin-left:6px}
+
+  .empty{position:absolute;inset:0;display:none;place-content:center;text-align:center;
+         background:rgba(7,8,12,.74);font-size:13px;color:var(--muted);border-radius:var(--radius);z-index:2}
+  body.waiting .empty{display:grid}
+
+  /* Portrait only: a narrow landscape phone still has room for four columns. Keying this off
+     width instead would throw a 640x360 phone into the portrait layout and make it scroll. */
+  @media (orientation:portrait){
+    body{height:auto;min-height:100vh;overflow-y:auto}
+    .wrap{height:auto}
+    main{grid-template-columns:1fr 1fr;grid-auto-rows:minmax(150px,auto)}
+    .ring{--ring:86px}
+  }
+  @media (orientation:landscape){ .ring{--ring:min(23vh,116px)} }
+</style>
+</head>
+<body class="waiting">
+<div class="wrap">
+  <header>
+    <div class="brand"><span class="dot"></span>PerfMon</div>
+    <div class="dev" id="dev">等待连接…</div>
+    <div class="status" id="status"><i></i><span>connecting</span></div>
+  </header>
+
+  <main>
+    <div class="card gauge" style="--c:var(--cpu)">
+      <span class="label">处理器</span>
+      <div class="ring">
+        <svg viewBox="0 0 132 132">
+          <circle class="track" cx="66" cy="66" r="58" fill="none" stroke-width="9"/>
+          <circle class="bar" id="cpuRing" cx="66" cy="66" r="58" fill="none"
+                  stroke="var(--cpu)" stroke-width="9" stroke-dasharray="364.4" stroke-dashoffset="364.4"/>
+        </svg>
+        <div class="center"><div class="val" id="cpuVal">--</div><div class="unit">CPU</div></div>
+      </div>
+      <div class="sub" id="cpuSub">-- 核</div>
+    </div>
+
+    <div class="card gauge" style="--c:var(--gpu)">
+      <span class="label">显卡</span>
+      <div class="ring">
+        <svg viewBox="0 0 132 132">
+          <circle class="track" cx="66" cy="66" r="58" fill="none" stroke-width="9"/>
+          <circle class="bar" id="gpuRing" cx="66" cy="66" r="58" fill="none"
+                  stroke="var(--gpu)" stroke-width="9" stroke-dasharray="364.4" stroke-dashoffset="364.4"/>
+        </svg>
+        <div class="center"><div class="val" id="gpuVal">--</div><div class="unit">GPU</div></div>
+      </div>
+      <div class="sub" id="gpuSub">--</div>
+    </div>
+
+    <div class="card metric">
+      <div class="head">
+        <span class="title" style="color:var(--ram)">内存</span>
+        <span class="num" id="ramNum">--</span>
+      </div>
+      <div class="chartbox"><canvas id="ramChart"></canvas></div>
+      <div class="foot">
+        <span>已用 <b id="ramUsed">--</b></span>
+        <span>共 <b id="ramTotal">--</b></span>
+      </div>
+    </div>
+
+    <div class="card metric">
+      <div class="head">
+        <span class="title" style="color:var(--net)">网络</span>
+        <span class="num" id="netNum">--</span>
+      </div>
+      <div class="chartbox"><canvas id="netChart"></canvas></div>
+      <div class="foot">
+        <span><i class="swatch" style="background:var(--net)"></i><b id="netRx">--</b></span>
+        <span><i class="swatch" style="background:#4f9dff"></i><b id="netTx">--</b></span>
+      </div>
+    </div>
+  </main>
+
+  <section class="card storage">
+    <span class="title">存储</span>
+    <div class="bar"><div class="fill" id="stFill"></div></div>
+    <div class="val"><b id="stUsed">--</b><span id="stPct">--</span></div>
+  </section>
+
+  <div class="empty">还没有数据 · 点探针上的 Start probe</div>
+</div>
+
+<script>
+(() => {
+  const HISTORY = 120;
+  const series = { cpu:[], gpu:[], ram:[], netR:[], netT:[] };
+  const state = { samples:0 };
+
+  const $ = id => document.getElementById(id);
+  const pct = v => v == null ? '--' : v.toFixed(0) + '%';
+  const mb = v => v == null ? '--' : v.toFixed(0) + ' MB';
+
+  function rate(v){
+    if (v == null) return '--';
+    if (v >= 1024) return (v/1024).toFixed(1) + ' MB/s';
+    if (v >= 1) return v.toFixed(0) + ' KB/s';
+    return v.toFixed(1) + ' KB/s';
+  }
+
+  function push(key, value){
+    const a = series[key];
+    a.push(value);
+    if (a.length > HISTORY) a.shift();
+  }
+
+  function setupCanvas(canvas){
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(rect.width, 10), h = Math.max(rect.height, 10);
+    if (canvas.width !== Math.round(w*dpr) || canvas.height !== Math.round(h*dpr)){
+      canvas.width = Math.round(w*dpr);
+      canvas.height = Math.round(h*dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+    return { ctx, w, h };
+  }
+
+  /** Area chart; several series share one scale so both directions stay comparable. */
+  function drawChart(canvas, lines, floor){
+    const { ctx, w, h } = setupCanvas(canvas);
+    const all = lines.flatMap(l => l.values);
+    if (!all.length) return;
+    const peak = Math.max(...all);
+    const max = Math.max(peak * 1.25, floor);
+    const pad = 2;
+
+    lines.forEach(line => {
+      const vals = line.values;
+      if (vals.length < 2) return;
+      const stepX = w / Math.max(vals.length - 1, 1);
+      const yOf = v => h - pad - (Math.min(v, max)/max) * (h - pad*2);
+
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, line.color + '55');
+      grad.addColorStop(1, line.color + '00');
+
+      ctx.beginPath();
+      ctx.moveTo(0, yOf(vals[0]));
+      vals.forEach((v, i) => { if (i) ctx.lineTo(i*stepX, yOf(v)); });
+      ctx.lineTo((vals.length-1)*stepX, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(0, yOf(vals[0]));
+      vals.forEach((v, i) => { if (i) ctx.lineTo(i*stepX, yOf(v)); });
+      ctx.strokeStyle = line.color;
+      ctx.lineWidth = 1.7;
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = line.color;
+      ctx.shadowBlur = 7;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    });
+  }
+
+  const RING = 364.4;
+  function setRing(el, value){
+    const v = value == null ? 0 : Math.max(0, Math.min(100, value));
+    el.style.strokeDashoffset = String(RING * (1 - v/100));
+  }
+
+  function renderCharts(){
+    // Memory is plotted as a percentage on a fixed 0-100 scale: the interesting question is how
+    // full it is, not how it wobbles, so auto-scaling would exaggerate a flat line.
+    drawChart($('ramChart'), [{values:series.ram, color:'#39d0d8'}], 100);
+    drawChart($('netChart'), [
+      {values:series.netR, color:'#6ee7a8'},
+      {values:series.netT, color:'#4f9dff'},
+    ], 64);
+  }
+
+  function frame(){
+    renderCharts();
+    requestAnimationFrame(frame);
+  }
+
+  function apply(s){
+    state.samples++;
+    document.body.classList.remove('waiting');
+
+    push('cpu', s.cpuPercent ?? 0);
+    push('gpu', s.gpuPercent ?? 0);
+    if (s.ramUsedMb != null) push('ram', s.ramTotalMb ? s.ramUsedMb / s.ramTotalMb * 100 : 0);
+    push('netR', s.netRxKbS ?? 0);
+    push('netT', s.netTxKbS ?? 0);
+
+    setRing($('cpuRing'), s.cpuPercent);
+    $('cpuVal').textContent = pct(s.cpuPercent);
+    const freq = s.cpuFreqKhz;
+    $('cpuSub').textContent = (s.cpuCount ?? '--') + ' 核' + (
+      freq && freq.length
+        ? ' · ' + (Math.max(...freq)/1000).toFixed(0) + ' MHz'
+        : ''
+    );
+
+    setRing($('gpuRing'), s.gpuPercent);
+    $('gpuVal').textContent = pct(s.gpuPercent);
+    $('gpuSub').textContent = s.gpuModel || '未知 GPU';
+
+    $('ramNum').textContent = mb(s.ramUsedMb);
+    $('ramUsed').textContent = mb(s.ramUsedMb);
+    $('ramTotal').textContent = s.ramTotalMb ? (s.ramTotalMb/1024).toFixed(1) + ' GB' : '--';
+
+    const rx = s.netRxKbS ?? 0, tx = s.netTxKbS ?? 0;
+    $('netNum').textContent = rate(rx + tx);
+    $('netRx').textContent = rate(rx);
+    $('netTx').textContent = rate(tx);
+
+    if (s.storageUsedMb != null && s.storageTotalMb){
+      const p = s.storageUsedMb / s.storageTotalMb * 100;
+      $('stUsed').textContent = mb(s.storageUsedMb);
+      $('stPct').textContent = p.toFixed(0) + '% / ' + (s.storageTotalMb/1024).toFixed(0) + ' GB';
+      $('stFill').style.width = p.toFixed(2) + '%';
+    }
+  }
+
+  function setStatus(kind, text){
+    const el = $('status');
+    el.className = 'status ' + kind;
+    el.lastElementChild.textContent = text;
+  }
+
+  let ws = null, retry = 0;
+  function connect(){
+    const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
+    ws = new WebSocket(url);
+    ws.onopen = () => { retry = 0; setStatus('ok', '实时'); };
+    ws.onmessage = ev => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === 'hello'){
+        $('dev').textContent = msg.device + ' · Android ' + msg.sdk + ' · ' + msg.cores + ' 核';
+      } else if (msg.type === 'sample'){
+        apply(msg);
+      }
+    };
+    ws.onclose = () => {
+      setStatus('bad', '断开 · 重连中');
+      document.body.classList.add('waiting');
+      retry = Math.min(retry + 1, 6);
+      setTimeout(connect, 400 * retry);
+    };
+    ws.onerror = () => { try { ws.close(); } catch {} };
+  }
+
+  window.addEventListener('resize', renderCharts);
+  connect();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
